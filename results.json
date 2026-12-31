@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T23:23:40.629Z",
+  "updatedAt": "2026-12-31T23:23:44.220Z",
   "results": {
     "us-2026-12-09-federalfundsrate": {
       "actual": "4.25%",
@@ -44,6 +44,7 @@
     }
   },
   "next": {
+    "us-2027-01-07-naturalgasstorage": "-79B",
     "us-2027-01-07-tradebalance": "-120.3B",
     "us-2027-01-07-unemploymentclaims": "188K",
     "us-2027-01-15-coreretailsalesmm": "0.0%",
