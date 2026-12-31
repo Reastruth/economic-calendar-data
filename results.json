@@ -1,4 +1,29 @@
 {
-  "updatedAt": null,
-  "results": {}
+  "updatedAt": "2026-12-31T02:23:17.995Z",
+  "results": {
+    "us-2026-12-16-coreretailsalesmm": {
+      "actual": "0.0%",
+      "previous": "0.6%",
+      "period": "2026-11",
+      "capturedAt": "2026-12-31T02:23:17.995Z"
+    },
+    "us-2026-12-16-retailsalesmm": {
+      "actual": "0.0%",
+      "previous": "0.3%",
+      "period": "2026-11",
+      "capturedAt": "2026-12-31T02:23:17.973Z"
+    },
+    "us-2026-12-23-corepcepriceindexmm": {
+      "actual": "0.2%",
+      "previous": "0.3%",
+      "period": "2026-11",
+      "capturedAt": "2026-12-31T02:23:16.445Z"
+    },
+    "us-2026-12-23-finalgdpqq": {
+      "actual": "4.3%",
+      "previous": "2.2%",
+      "period": "2026Q3",
+      "capturedAt": "2026-12-31T02:23:15.989Z"
+    }
+  }
 }
