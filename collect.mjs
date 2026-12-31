@@ -211,8 +211,9 @@ async function censusRows(dataset, params) {
   return rows.map((row) => Object.fromEntries(head.map((name, i) => [name, row[i]])));
 }
 
-async function fromCensus(item) {
-  const { dataset, category, type, format } = item.source;
+/** Recent values by period. */
+async function censusValues(item) {
+  const { dataset, category, type } = item.source;
   const rows = await censusRows(dataset, { time: `from ${shiftMonth(item.period, -2)}` });
   const values = {};
   for (const row of rows) {
@@ -221,8 +222,10 @@ async function fromCensus(item) {
     const value = toNumber(row.cell_value);
     if (!Number.isNaN(value)) values[row.time] = value;
   }
-  return pick(values, item, shiftMonth(item.period, -1), format);
+  return values;
 }
+
+const fromCensus = async (item) => pick(await censusValues(item), item);
 
 async function beaTable(table, frequency, years) {
   if (!KEYS.bea) throw new Error('BEA_API_KEY is not set');
@@ -238,20 +241,18 @@ async function beaTable(table, frequency, years) {
   return { rows: results?.Data ?? [], notes };
 }
 
-async function fromBea(item) {
-  const { table, title, line, frequency, format } = item.source;
+/** Recent values by period, and the day the table was last updated. */
+async function beaValues(item) {
+  const { table, title, line, frequency } = item.source;
   const year = Number(item.period.slice(0, 4));
   const { rows, notes } = await beaTable(table, frequency, `${year - 1},${year}`);
 
   // Make sure this is the table we think it is before trusting its numbers.
   if (!notes.some((n) => title.test(n))) throw new Error(`BEA ${table} has an unexpected title: ${notes[0]?.slice(0, 160)}`);
 
-  // Each quarter's GDP is published three times under the same period, so the
-  // table must have been updated on or after this release day.
   const stamp = notes.map((n) => /LastRevised:\s*([A-Za-z]+ \d{1,2}, \d{4})/.exec(n)?.[1]).find(Boolean);
-  const revised = stamp ? new Date(`${stamp} UTC`).toISOString().slice(0, 10) : null;
-  if (!revised) throw new Error(`BEA ${table} has no revision date`);
-  if (revised < item.date) throw new Error(`BEA ${table} was last updated ${revised}`);
+  if (!stamp) throw new Error(`BEA ${table} has no revision date`);
+  const revised = new Date(`${stamp} UTC`).toISOString().slice(0, 10);
 
   const values = {};
   for (const row of rows) {
@@ -260,21 +261,55 @@ async function fromBea(item) {
     const period = String(row.TimePeriod).replace(/^(\d{4})M(\d{2})$/, '$1-$2');
     if (!Number.isNaN(value)) values[period] = value;
   }
-  const before = item.period.includes('Q') ? quarterBefore(item.period) : shiftMonth(item.period, -1);
-  return pick(values, item, before, format);
+  return { values, revised };
+}
+
+async function fromBea(item) {
+  const { values, revised } = await beaValues(item);
+  // Each quarter's GDP is published three times under the same period, so the
+  // table must have been updated on or after this release day.
+  if (revised < item.date) throw new Error(`BEA ${item.source.table} was last updated ${revised}`);
+  return pick(values, item);
+}
+
+const isQuarter = (period) => period.includes('Q');
+const periodBefore = (period) => (isQuarter(period) ? quarterBefore(period) : shiftMonth(period, -1));
+const newestPeriod = (values) => Object.keys(values).sort().pop();
+
+function inRange(value, { min, max }) {
+  if (value < min || value > max) throw new Error(`${value} is outside the expected range`);
+  return value;
 }
 
 /**
  * Only the newest period counts as "just reported". Once a newer one exists
  * this figure may have been revised, and we would rather show nothing.
  */
-function pick(values, item, before, format) {
-  const newest = Object.keys(values).sort().pop();
+function pick(values, item) {
+  const newest = newestPeriod(values);
   if (newest !== item.period) throw new Error(`newest period is ${newest ?? 'none'}, waiting for ${item.period}`);
-  const value = values[item.period];
-  const { min, max } = item.source;
-  if (value < min || value > max) throw new Error(`${value} is outside the expected range`);
-  return { actual: format(value), previous: values[before] === undefined ? undefined : format(values[before]) };
+  const { format } = item.source;
+  const before = values[periodBefore(item.period)];
+  return {
+    actual: format(inRange(values[item.period], item.source)),
+    previous: before === undefined ? undefined : format(before),
+  };
+}
+
+/** The figure a coming release will be compared with. */
+async function latestFor(item) {
+  if (item.source.from === 'dol') {
+    const lastWeek = new Date(Date.parse(`${item.period}T00:00:00Z`) - 7 * DAY).toISOString().slice(0, 10);
+    return (await fromDol({ ...item, period: lastWeek })).actual;
+  }
+  const values = item.source.from === 'bea' ? (await beaValues(item)).values : await censusValues(item);
+  const newest = newestPeriod(values);
+  // Second and third GDP estimates revise a quarter that is already published;
+  // everything else is compared with the period before.
+  const revises = /^(Prelim|Final) GDP/.test(item.title);
+  const expected = revises ? item.period : periodBefore(item.period);
+  if (newest !== expected) throw new Error(`newest period is ${newest ?? 'none'}, needs ${expected}`);
+  return item.source.format(inRange(values[newest], item.source));
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
@@ -363,18 +398,44 @@ async function attempt(items) {
       lastProblem[item.id] = message;
     }
   }));
-  if (found.length > 0) publish(found);
+  if (found.length > 0) publish(`Add ${found.map((i) => `${i.title} (${i.date})`).join(', ')}`);
   return items.filter((item) => !store.results[item.id]);
 }
 
-function publish(found) {
+/** Refresh `next`: for each indicator's coming release, the latest known figure. */
+async function updateNext() {
+  const now = Date.now();
+  const coming = new Map();
+  for (const item of ITEMS) if (item.at > now && !coming.has(item.title)) coming.set(item.title, item);
+
+  // Keep a release that is out but whose own figure has not arrived yet.
+  const next = {};
+  for (const item of ITEMS) {
+    const kept = store.next?.[item.id];
+    if (kept && item.at > now - 2 * DAY && !store.results[item.id]) next[item.id] = kept;
+  }
+  await Promise.all([...coming.values()].map(async (item) => {
+    try {
+      next[item.id] = await latestFor(item);
+    } catch (error) {
+      console.log(`${clock()} latest for ${item.id}: ${redact(error.message)}`);
+    }
+  }));
+  const sorted = Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+  if (JSON.stringify(sorted) === JSON.stringify(store.next ?? {})) return;
+  store.next = sorted;
+  console.log(`${clock()} next: ${JSON.stringify(sorted)}`);
+  publish('Update the latest figures for coming releases');
+}
+
+function publish(message) {
   store.updatedAt = new Date().toISOString();
   store.results = Object.fromEntries(Object.entries(store.results).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(FILE, `${JSON.stringify(store, null, 2)}\n`);
   if (!process.env.GITHUB_ACTIONS) return;
   const git = (...args) => execFileSync('git', args, { stdio: 'inherit' });
   git('add', FILE);
-  git('commit', '-m', `Add ${found.map((i) => `${i.title} (${i.date})`).join(', ')}`);
+  git('commit', '-m', message);
   for (let tries = 1; ; tries += 1) {
     try {
       git('push');
@@ -392,6 +453,7 @@ async function collect() {
 
   const overdue = missing.filter((item) => item.at <= now && now - item.at < LOOK_BACK);
   if (overdue.length > 0) await attempt(overdue);
+  await updateNext();
 
   // The next release still worth waiting for, including one just out.
   const next = missing.find((item) => !store.results[item.id] && item.at > now - POLL_FOR);
@@ -408,6 +470,7 @@ async function collect() {
     if (waiting.length > 0) await sleep(Date.now() - next.at < 3 * MINUTE ? 10_000 : 30_000);
   }
   if (waiting.length > 0) console.log(`Still missing: ${waiting.map((i) => i.id).join(', ')}. A later run will retry.`);
+  await updateNext();
 }
 
 /** Print what each source offers, to confirm the codes used above. */
