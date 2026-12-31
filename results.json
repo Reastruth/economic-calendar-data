@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T02:44:19.358Z",
+  "updatedAt": "2026-12-31T02:46:17.462Z",
   "results": {
     "us-2026-12-16-coreretailsalesmm": {
       "actual": "0.0%",
@@ -35,6 +35,7 @@
     "us-2027-01-20-housingstarts": "1.19M",
     "us-2027-01-27-durablegoodsordersmm": "-1.6%",
     "us-2027-01-27-newhomesales": "562K",
+    "us-2027-01-28-advancegdpqq": "4.3%",
     "us-2027-01-28-corepcepriceindexmm": "0.2%"
   }
 }
