@@ -180,12 +180,16 @@ function redact(text) {
   return out;
 }
 
-async function request(url) {
+async function request(url, tries = 3) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(20_000),
     cache: 'no-store',
     headers: { 'User-Agent': 'economic-calendar-data (github.com/Reastruth/economic-calendar-data)' },
   });
+  if (response.status >= 500 && tries > 1) {
+    await sleep(2_000);
+    return request(url, tries - 1);
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
@@ -227,7 +231,19 @@ async function censusValues(item) {
 
 const fromCensus = async (item) => pick(await censusValues(item), item);
 
-async function beaTable(table, frequency, years) {
+const beaInFlight = new Map();
+
+/** Callers wanting the same table at the same moment share one request. */
+function beaTable(table, frequency, years) {
+  const id = `${table} ${frequency} ${years}`;
+  if (!beaInFlight.has(id)) {
+    const load = loadBeaTable(table, frequency, years).finally(() => beaInFlight.delete(id));
+    beaInFlight.set(id, load);
+  }
+  return beaInFlight.get(id);
+}
+
+async function loadBeaTable(table, frequency, years) {
   if (!KEYS.bea) throw new Error('BEA_API_KEY is not set');
   const query = new URLSearchParams({
     UserID: KEYS.bea, method: 'GetData', DataSetName: 'NIPA', TableName: table,
