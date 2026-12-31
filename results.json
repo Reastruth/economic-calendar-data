@@ -1,6 +1,12 @@
 {
-  "updatedAt": "2026-12-31T18:02:27.009Z",
+  "updatedAt": "2026-12-31T23:12:41.738Z",
   "results": {
+    "us-2026-12-09-federalfundsrate": {
+      "actual": "4.25%",
+      "previous": "4.00%",
+      "period": "2026-12-09",
+      "capturedAt": "2026-12-31T23:12:41.738Z"
+    },
     "us-2026-12-16-coreretailsalesmm": {
       "actual": "0.0%",
       "previous": "0.6%",
