@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T23:23:44.220Z",
+  "updatedAt": "2026-12-31T23:25:54.750Z",
   "results": {
     "us-2026-12-09-federalfundsrate": {
       "actual": "4.25%",
@@ -30,6 +30,12 @@
       "previous": "2.2%",
       "period": "2026Q3",
       "capturedAt": "2026-12-31T02:23:15.989Z"
+    },
+    "us-2026-12-30-crudeoilinventories": {
+      "actual": "5.0M",
+      "previous": "0.8M",
+      "period": "2026-12-25",
+      "capturedAt": "2026-12-31T23:25:54.750Z"
     },
     "us-2026-12-31-naturalgasstorage": {
       "actual": "-79B",
