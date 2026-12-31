@@ -1,0 +1,45 @@
+name: Collect
+
+on:
+  schedule:
+    # Releases are at 8:30 and 10:00 Eastern. GitHub often starts scheduled
+    # jobs late, so several start early and the script waits for the release.
+    - cron: '17,47 11-14 * * 1-5'
+    # Catch anything missed.
+    - cron: '17 17,22 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        options: [collect, probe]
+        default: collect
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A run can wait behind another, so start from the latest results.
+          ref: main
+      - name: Set up
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Collect
+        env:
+          CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
+          BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+          MODE: ${{ inputs.mode || 'collect' }}
+        run: node collect.mjs "$MODE"
