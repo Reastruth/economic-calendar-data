@@ -37,6 +37,25 @@ const GDP_THIRD = ['2026-12-23', '2027-03-31', '2027-06-25', '2027-09-30', '2027
 const FOMC = ['2026-10-28', '2026-12-09', '2027-01-27', '2027-03-17', '2027-04-28', '2027-06-09',
   '2027-07-28', '2027-09-15', '2027-11-17'];
 
+/** Usual day -> the day it moves to. */
+const OIL_HOLIDAYS = {
+  '2027-01-20': '2027-01-21', '2027-02-17': '2027-02-18', '2027-06-02': '2027-06-03',
+  '2027-07-07': '2027-07-08', '2027-09-08': '2027-09-09', '2027-10-13': '2027-10-14',
+};
+const GAS_HOLIDAYS = { '2027-11-11': '2027-11-10', '2027-11-25': '2027-11-24' };
+
+/** Every seventh day through 2027, without the holiday weeks. */
+function weekly(first, holidays) {
+  const dates = [];
+  const day = new Date(`${first}T00:00:00Z`);
+  while (day.getUTCFullYear() < 2028) {
+    const iso = day.toISOString().slice(0, 10);
+    if (!holidays[iso]) dates.push(iso);
+    day.setUTCDate(day.getUTCDate() + 7);
+  }
+  return dates;
+}
+
 const pct = (v) => `${fixed(v, 1)}%`;
 const thousands = (v) => `${fixed(v, 0)}K`;
 const thousandsAsM = (v) => `${fixed(v / 1000, 2)}M`;
@@ -95,6 +114,13 @@ const RELEASES = [
   },
   { time: '08:30', weekly: true, measures: { 'Unemployment Claims': { from: 'dol' } }, dates: claimsDates() },
   { time: '14:00', meeting: true, measures: { 'Federal Funds Rate': { from: 'fed' } }, dates: FOMC.slice(1) },
+  // Energy reports slip to noon the next day in most holiday weeks.
+  // https://www.eia.gov/petroleum/supply/weekly/schedule.php
+  { time: '10:30', energy: true, measures: { 'Crude Oil Inventories': { from: 'crude' } }, dates: weekly('2026-12-30', OIL_HOLIDAYS) },
+  { time: '12:00', energy: true, measures: { 'Crude Oil Inventories': { from: 'crude' } }, dates: Object.values(OIL_HOLIDAYS) },
+  // https://ir.eia.gov/ngs/schedule.html
+  { time: '10:30', energy: true, measures: { 'Natural Gas Storage': { from: 'gas' } }, dates: weekly('2026-12-31', GAS_HOLIDAYS) },
+  { time: '12:00', energy: true, measures: { 'Natural Gas Storage': { from: 'gas' } }, dates: Object.values(GAS_HOLIDAYS) },
 ];
 
 const ITEMS = RELEASES.flatMap((release) =>
@@ -107,8 +133,10 @@ const ITEMS = RELEASES.flatMap((release) =>
       at: easternToMs(date, release.time),
       period: release.meeting
         ? date
+        : release.energy
+        ? weekEnding(date, 5)
         : release.weekly
-        ? weekEnding(date)
+        ? weekEnding(date, 6)
         : release.quarterly
           ? previousQuarter(date)
           : shiftMonth(date.slice(0, 7), -release.lag),
@@ -162,10 +190,10 @@ function quarterBefore(period) {
   return q === 1 ? `${y - 1}Q4` : `${y}Q${q - 1}`;
 }
 
-/** Claims cover the week that ended on the Saturday before the release. */
-function weekEnding(date) {
+/** The last such weekday before a release: 6 (Saturday) for claims, 5 for energy. */
+function weekEnding(date, weekday) {
   const day = new Date(`${date}T00:00:00Z`);
-  do day.setUTCDate(day.getUTCDate() - 1); while (day.getUTCDay() !== 6);
+  do day.setUTCDate(day.getUTCDate() - 1); while (day.getUTCDay() !== weekday);
   return day.toISOString().slice(0, 10);
 }
 
@@ -324,9 +352,9 @@ function pick(values, item) {
 /** The figure a coming release will be compared with. */
 async function latestFor(item) {
   if (item.source.from === 'fed') return pct2(await fedRate(meetingBefore(item.date)));
-  if (item.source.from === 'dol') {
+  if (['dol', 'crude', 'gas'].includes(item.source.from)) {
     const lastWeek = new Date(Date.parse(`${item.period}T00:00:00Z`) - 7 * DAY).toISOString().slice(0, 10);
-    return (await fromDol({ ...item, period: lastWeek })).actual;
+    return (await SOURCES[item.source.from]({ ...item, period: lastWeek })).actual;
   }
   const values = item.source.from === 'bea' ? (await beaValues(item)).values : await censusValues(item);
   const newest = newestPeriod(values);
@@ -434,7 +462,49 @@ const fromFed = async (item) => ({
   previous: pct2(await fedRate(meetingBefore(item.date))),
 });
 
-const SOURCES = { census: fromCensus, bea: fromBea, dol: fromDol, fed: fromFed };
+/** These files hold only the latest change, so the one before comes from our own record. */
+function lastReported(item) {
+  const earlier = ITEMS.filter((i) => i.title === item.title && i.date < item.date).pop();
+  return earlier && store.results[earlier.id]?.actual;
+}
+
+const csvCells = (line) => [...line.matchAll(/"([^"]*)"|([^,]+)/g)].map((m) => (m[1] ?? m[2]).trim());
+
+/** Weekly change in commercial crude stocks, in millions of barrels. */
+export function parseCrude(csv) {
+  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map(csvCells);
+  const [, month, day, year] = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(lines[0]?.[1] ?? '') ?? [];
+  const row = lines.find((cells) => /^Commercial \(Excluding SPR\)/i.test(cells[0] ?? ''));
+  if (!year || !row) return null;
+  return {
+    week: `${year.slice(-2).padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
+    change: toNumber(row[1]) - toNumber(row[2]),
+  };
+}
+
+async function fromCrude(item) {
+  const csv = await (await request('https://ir.eia.gov/wpsr/table1.csv')).text();
+  const report = parseCrude(csv);
+  if (!report || Number.isNaN(report.change)) {
+    throw new Error(`EIA crude table not understood: ${csv.slice(0, 200).replace(/\s+/g, ' ')}`);
+  }
+  if (report.week !== item.period) throw new Error(`report is for the week ending ${report.week}, waiting for ${item.period}`);
+  return { actual: `${fixed(inRange(report.change, { min: -40, max: 40 }), 1)}M`, previous: lastReported(item) };
+}
+
+async function fromGas(item) {
+  const text = await (await request('https://ir.eia.gov/ngs/wngsr.json')).text();
+  const report = JSON.parse(text.replace(/^\uFEFF/, ''));
+  if (report.current_week !== item.period) {
+    throw new Error(`report is for the week ending ${report.current_week}, waiting for ${item.period}`);
+  }
+  const total = report.series.find((s) => s.name === 'total lower 48 states');
+  const change = Number(total?.calculated?.net_change ?? NaN);
+  if (Number.isNaN(change)) throw new Error('no total in the EIA gas report');
+  return { actual: `${fixed(inRange(change, { min: -500, max: 250 }), 0)}B`, previous: lastReported(item) };
+}
+
+const SOURCES = { census: fromCensus, bea: fromBea, dol: fromDol, fed: fromFed, crude: fromCrude, gas: fromGas };
 
 // ---------------------------------------------------------------------------
 // Collecting

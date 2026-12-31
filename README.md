@@ -10,6 +10,7 @@ First-reported US economic figures for the Economic Calendar CT app, collected f
 | GDP, core PCE price index | US Bureau of Economic Analysis |
 | Unemployment claims | US Department of Labor |
 | Federal funds rate (upper end of the target range) | Federal Reserve Board |
+| Crude oil inventories, natural gas storage (weekly change) | US Energy Information Administration |
 
 This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.
 
