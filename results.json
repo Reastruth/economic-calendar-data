@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T23:12:41.738Z",
+  "updatedAt": "2026-12-31T23:12:45.937Z",
   "results": {
     "us-2026-12-09-federalfundsrate": {
       "actual": "4.25%",
@@ -46,6 +46,7 @@
     "us-2027-01-20-buildingpermits": "1.21M",
     "us-2027-01-20-housingstarts": "1.19M",
     "us-2027-01-27-durablegoodsordersmm": "-1.6%",
+    "us-2027-01-27-federalfundsrate": "4.25%",
     "us-2027-01-27-newhomesales": "562K",
     "us-2027-01-28-advancegdpqq": "4.3%",
     "us-2027-01-28-corepcepriceindexmm": "0.2%"
