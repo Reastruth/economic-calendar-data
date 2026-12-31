@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T02:23:17.995Z",
+  "updatedAt": "2026-12-31T02:44:19.358Z",
   "results": {
     "us-2026-12-16-coreretailsalesmm": {
       "actual": "0.0%",
@@ -25,5 +25,16 @@
       "period": "2026Q3",
       "capturedAt": "2026-12-31T02:23:15.989Z"
     }
+  },
+  "next": {
+    "us-2026-12-31-unemploymentclaims": "181K",
+    "us-2027-01-07-tradebalance": "-120.3B",
+    "us-2027-01-15-coreretailsalesmm": "0.0%",
+    "us-2027-01-15-retailsalesmm": "0.0%",
+    "us-2027-01-20-buildingpermits": "1.21M",
+    "us-2027-01-20-housingstarts": "1.19M",
+    "us-2027-01-27-durablegoodsordersmm": "-1.6%",
+    "us-2027-01-27-newhomesales": "562K",
+    "us-2027-01-28-corepcepriceindexmm": "0.2%"
   }
 }
