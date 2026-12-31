@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T02:46:17.462Z",
+  "updatedAt": "2026-12-31T18:02:16.783Z",
   "results": {
     "us-2026-12-16-coreretailsalesmm": {
       "actual": "0.0%",
@@ -24,6 +24,12 @@
       "previous": "2.2%",
       "period": "2026Q3",
       "capturedAt": "2026-12-31T02:23:15.989Z"
+    },
+    "us-2026-12-31-unemploymentclaims": {
+      "actual": "188K",
+      "previous": "182K",
+      "period": "2026-12-26",
+      "capturedAt": "2026-12-31T18:02:16.782Z"
     }
   },
   "next": {
