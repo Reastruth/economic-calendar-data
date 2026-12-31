@@ -18,7 +18,7 @@ const WAIT_AHEAD = 100 * MINUTE;
 /** Keep checking for this long after a release, then leave it to a later run. */
 const POLL_FOR = 20 * MINUTE;
 /** Look back this far for figures that were missed. */
-const LOOK_BACK = 21 * DAY;
+const LOOK_BACK = 30 * DAY;
 
 const KEYS = { census: process.env.CENSUS_API_KEY?.trim(), bea: process.env.BEA_API_KEY?.trim() };
 
@@ -30,6 +30,12 @@ const KEYS = { census: process.env.CENSUS_API_KEY?.trim(), bea: process.env.BEA_
 const GDP_ADVANCE = ['2027-01-28', '2027-04-29', '2027-07-29', '2027-10-28'];
 const GDP_SECOND = ['2027-02-25', '2027-05-27', '2027-08-25', '2027-11-24'];
 const GDP_THIRD = ['2026-12-23', '2027-03-31', '2027-06-25', '2027-09-30', '2027-12-22'];
+
+// Days the Fed announces a rate decision. The first entry is only used as the
+// "previous" for the next. The October 26-27, 2027 meeting has no decision:
+// https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
+const FOMC = ['2026-10-28', '2026-12-09', '2027-01-27', '2027-03-17', '2027-04-28', '2027-06-09',
+  '2027-07-28', '2027-09-15', '2027-11-17'];
 
 const pct = (v) => `${fixed(v, 1)}%`;
 const thousands = (v) => `${fixed(v, 0)}K`;
@@ -88,6 +94,7 @@ const RELEASES = [
     dates: [...GDP_ADVANCE, ...GDP_SECOND, ...GDP_THIRD],
   },
   { time: '08:30', weekly: true, measures: { 'Unemployment Claims': { from: 'dol' } }, dates: claimsDates() },
+  { time: '14:00', meeting: true, measures: { 'Federal Funds Rate': { from: 'fed' } }, dates: FOMC.slice(1) },
 ];
 
 const ITEMS = RELEASES.flatMap((release) =>
@@ -98,7 +105,9 @@ const ITEMS = RELEASES.flatMap((release) =>
       source,
       date,
       at: easternToMs(date, release.time),
-      period: release.weekly
+      period: release.meeting
+        ? date
+        : release.weekly
         ? weekEnding(date)
         : release.quarterly
           ? previousQuarter(date)
@@ -314,6 +323,7 @@ function pick(values, item) {
 
 /** The figure a coming release will be compared with. */
 async function latestFor(item) {
+  if (item.source.from === 'fed') return pct2(await fedRate(meetingBefore(item.date)));
   if (item.source.from === 'dol') {
     const lastWeek = new Date(Date.parse(`${item.period}T00:00:00Z`) - 7 * DAY).toISOString().slice(0, 10);
     return (await fromDol({ ...item, period: lastWeek })).actual;
@@ -386,7 +396,45 @@ async function fromDol(item) {
   throw new Error(`${seen}, waiting for ${month}/${day}`);
 }
 
-const SOURCES = { census: fromCensus, bea: fromBea, dol: fromDol };
+const pct2 = (v) => `${v.toFixed(2)}%`;
+const meetingBefore = (date) => FOMC[FOMC.indexOf(date) - 1];
+
+/** "4-1/4" -> 4.25 */
+function fraction(text) {
+  const [, whole, top, bottom] = /^(?:(\d+)(?:-|$))?(?:(\d)\/(\d))?$/.exec(text) ?? [];
+  return Number(whole ?? 0) + (bottom ? Number(top) / Number(bottom) : 0);
+}
+
+/** Upper end of the target range, which is how calendars quote the rate. */
+export function parseFedRate(text) {
+  const n = String.raw`(\d+-\d\/\d|\d\/\d|\d+)`;
+  const range = new RegExp(
+    `Committee decided to [^.]{0,60}target range for the federal funds rate [^.]{0,60}?(?:at|to) ${n} to ${n} percent`,
+  ).exec(text);
+  if (!range) return null;
+  const [low, high] = [fraction(range[1]), fraction(range[2])];
+  return high > low && high - low <= 0.5 && high < 20 ? high : null;
+}
+
+async function fedRate(date) {
+  // The statement's address is known in advance; it does not exist until 2 PM.
+  const url = `https://www.federalreserve.gov/newsevents/pressreleases/monetary${date.replaceAll('-', '')}a.htm`;
+  const text = (await (await request(url)).text())
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&[a-z]*dash;|&#8209;|[\u2010-\u2015]/g, '-')
+    .replace(/\s+/g, ' ');
+  const rate = parseFedRate(text);
+  if (rate === null) throw new Error('no target range found in the Fed statement');
+  return rate;
+}
+
+const fromFed = async (item) => ({
+  actual: pct2(await fedRate(item.date)),
+  previous: pct2(await fedRate(meetingBefore(item.date))),
+});
+
+const SOURCES = { census: fromCensus, bea: fromBea, dol: fromDol, fed: fromFed };
 
 // ---------------------------------------------------------------------------
 // Collecting
