@@ -39,7 +39,7 @@ const millionsAsB = (v) => `${fixed(v / 1000, 1)}B`;
 const census = (dataset, category, type, format, min, max) =>
   ({ from: 'census', dataset, category, type, format, min, max });
 const gdp = { from: 'bea', table: 'T10101', title: /Real Gross Domestic Product/i, line: /^Gross domestic product$/i, frequency: 'Q', format: pct, min: -40, max: 40 };
-const corePce = { from: 'bea', table: 'T20807', title: /Percent Change.*Price Index/i, line: /^PCE excluding food and energy\b/i, frequency: 'M', format: pct, min: -3, max: 3 };
+const corePce = { from: 'bea', table: 'T20807', title: /Percent Change.*in Price(s| Indexes) for Personal Consumption Expenditures/i, line: /^PCE excluding food and energy\b/i, frequency: 'M', format: pct, min: -3, max: 3 };
 
 const RELEASES = [
   {
