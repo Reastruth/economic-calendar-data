@@ -462,34 +462,24 @@ const fromFed = async (item) => ({
   previous: pct2(await fedRate(meetingBefore(item.date))),
 });
 
-/** These files hold only the latest change, so the one before comes from our own record. */
+/** The gas file holds only the latest change, so the one before comes from our own record. */
 function lastReported(item) {
   const earlier = ITEMS.filter((i) => i.title === item.title && i.date < item.date).pop();
   return earlier && store.results[earlier.id]?.actual;
 }
 
-const csvCells = (line) => [...line.matchAll(/"([^"]*)"|([^,]+)/g)].map((m) => (m[1] ?? m[2]).trim());
-
-/** Weekly change in commercial crude stocks, in millions of barrels. */
-export function parseCrude(csv) {
-  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map(csvCells);
-  const [, month, day, year] = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(lines[0]?.[1] ?? '') ?? [];
-  const row = lines.find((cells) => /^Commercial \(Excluding SPR\)/i.test(cells[0] ?? ''));
-  if (!year || !row) return null;
-  return {
-    week: `${year.slice(-2).padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
-    change: toNumber(row[1]) - toNumber(row[2]),
-  };
-}
-
+/** Weekly change in US commercial crude stocks, from levels in thousands of barrels. */
 async function fromCrude(item) {
-  const csv = await (await request('https://ir.eia.gov/wpsr/table1.csv')).text();
-  const report = parseCrude(csv);
-  if (!report || Number.isNaN(report.change)) {
-    throw new Error(`EIA crude table not understood: ${csv.slice(0, 200).replace(/\s+/g, ' ')}`);
+  const text = await (await request('https://ir.eia.gov/wpsr/psw00.json')).text();
+  const report = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const levels = (report.data?.['U.S.']?.time_series ?? []).filter((p) => typeof p.value === 'number').slice(-3);
+  if (levels.length < 3) throw new Error('no US total in the EIA crude report');
+  const [older, before, latest] = levels;
+  if (latest.date !== item.period) {
+    throw new Error(`report is for the week ending ${latest.date}, waiting for ${item.period}`);
   }
-  if (report.week !== item.period) throw new Error(`report is for the week ending ${report.week}, waiting for ${item.period}`);
-  return { actual: `${fixed(inRange(report.change, { min: -40, max: 40 }), 1)}M`, previous: lastReported(item) };
+  const change = (to, from) => `${fixed(inRange((to.value - from.value) / 1000, { min: -40, max: 40 }), 1)}M`;
+  return { actual: change(latest, before), previous: change(before, older) };
 }
 
 async function fromGas(item) {
