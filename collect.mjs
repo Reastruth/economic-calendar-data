@@ -305,7 +305,8 @@ async function claimsText(date) {
 export function parseClaims(text) {
   const head = /In the week ending ([A-Z][a-z]+) (\d{1,2}), the advance figure for seasonally adjusted initial claims was ([\d,]+)/.exec(text);
   if (!head) return null;
-  const rest = text.slice(head.index, head.index + 700);
+  // Stop at the moving average: continuing claims follow in the same wording.
+  const rest = text.slice(head.index, head.index + 700).split(/4-week moving average/i)[0];
   const before =
     /level was revised (?:up|down) by [\d,]+ from [\d,]+ to ([\d,]+)/.exec(rest)?.[1] ??
     /previous week's (?:un)?revised level of ([\d,]+)/.exec(rest)?.[1];
